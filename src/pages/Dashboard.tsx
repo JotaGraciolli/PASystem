@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, Link } from 'react-router-dom'
 import { supabase } from '../lib/supabaseClient'
 import { LogOut, User, Users, Home, Search, Loader2 } from 'lucide-react'
 
@@ -9,7 +9,28 @@ interface Person {
   socialName: string | null
   email: string | null
   phoneNumber: string | null
+  birthDate: string | null
   diagnosedSince: number | null
+  isParentOrGuardian: boolean | null
+}
+
+interface RelatedPerson {
+  personId: string
+  name: string | null
+  birthDate: string | null
+}
+
+interface RelationshipType {
+  description: string | null
+}
+
+interface FamilyRelationship {
+  personid1: string
+  personId2: string
+  relationshipTypeId: string
+  relationshipType: RelationshipType
+  person1: RelatedPerson
+  person2: RelatedPerson
 }
 
 interface Metrics {
@@ -31,6 +52,9 @@ export default function Dashboard() {
 
   const [search, setSearch] = useState('')
   const [people, setPeople] = useState<Person[]>([])
+  const [relationshipsByPerson, setRelationshipsByPerson] = useState<
+    Record<string, FamilyRelationship[]>
+  >({})
   const [loadingPeople, setLoadingPeople] = useState(false)
 
   useEffect(() => {
@@ -99,16 +123,59 @@ export default function Dashboard() {
         setLoadingPeople(true)
         const { data, error } = await supabase
           .from('People')
-          .select('personId, name, socialName, email, phoneNumber, diagnosedSince')
+          .select(
+            'personId, name, socialName, email, phoneNumber, birthDate, diagnosedSince, isParentOrGuardian'
+          )
           .ilike('name', `%${search.trim()}%`)
           .order('name', { ascending: true })
           .limit(20)
 
         if (error) {
           console.error('Erro ao buscar pessoas:', error)
+          setPeople([])
+          setRelationshipsByPerson({})
+          setLoadingPeople(false)
+          return
         }
 
-        setPeople((data as Person[]) ?? [])
+        const foundPeople = (data as Person[]) ?? []
+        setPeople(foundPeople)
+
+        if (foundPeople.length > 0) {
+          const ids = foundPeople.map((p) => p.personId)
+          const { data: relationshipsData, error: relationshipsError } = await supabase
+            .from('FamilyRelationships')
+            .select(
+              `
+              personid1,
+              personId2,
+              relationshipTypeId,
+              relationshipType:RelationshipTypes(description),
+              person1:People!personid1(personId, name, birthDate),
+              person2:People!personId2(personId, name, birthDate)
+            `
+            )
+            .or(`personid1.in.(${ids.join(',')}),personId2.in.(${ids.join(',')})`)
+
+          if (relationshipsError) {
+            console.error('Erro ao buscar relacionamentos:', relationshipsError)
+            setRelationshipsByPerson({})
+          } else {
+            const relationships = (relationshipsData as unknown as FamilyRelationship[]) ?? []
+            const grouped: Record<string, FamilyRelationship[]> = {}
+            for (const rel of relationships) {
+              const idsInRel = [rel.personid1, rel.personId2]
+              for (const personId of idsInRel) {
+                if (!grouped[personId]) grouped[personId] = []
+                grouped[personId].push(rel)
+              }
+            }
+            setRelationshipsByPerson(grouped)
+          }
+        } else {
+          setRelationshipsByPerson({})
+        }
+
         setLoadingPeople(false)
       }
 
@@ -121,6 +188,30 @@ export default function Dashboard() {
   async function handleLogout() {
     await supabase.auth.signOut()
     navigate('/', { replace: true })
+  }
+
+  function calculateAge(birthDate: string | null): number | null {
+    if (!birthDate) return null
+    const birth = new Date(birthDate)
+    const today = new Date()
+    let age = today.getFullYear() - birth.getFullYear()
+    const monthDiff = today.getMonth() - birth.getMonth()
+    if (monthDiff < 0 || (monthDiff === 0 && today.getDate() < birth.getDate())) {
+      age--
+    }
+    return age >= 0 ? age : null
+  }
+
+  function getRelatedPeople(person: Person) {
+    const relationships = relationshipsByPerson[person.personId] ?? []
+    return relationships.map((rel) => {
+      const isPerson1 = rel.personid1 === person.personId
+      const otherPerson = isPerson1 ? rel.person2 : rel.person1
+      return {
+        relationshipType: rel.relationshipType.description,
+        otherPerson,
+      }
+    })
   }
 
   const metricCards = [
@@ -147,46 +238,43 @@ export default function Dashboard() {
   return (
     <div className="min-h-screen w-full bg-brand-50 p-4 sm:p-6">
       <div className="max-w-5xl mx-auto space-y-6">
-        <div className="bg-white rounded-2xl shadow-lg p-6 sm:p-8">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div>
-              <h1 className="text-2xl font-semibold text-brand-700">Dashboard</h1>
-              <p className="text-slate-500 mt-1">Visão geral do PA System</p>
+        <div className="flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3 text-sm text-slate-600">
+            <div className="p-2 bg-white rounded-full shadow-sm">
+              <User className="w-4 h-4 text-brand-600" />
             </div>
-            <button
-              onClick={handleLogout}
-              className="flex items-center justify-center gap-2 px-4 py-2 text-sm font-medium text-red-600 bg-red-50 hover:bg-red-100 rounded-lg transition"
-            >
-              <LogOut className="w-4 h-4" />
-              Sair
-            </button>
+            <span className="hidden sm:inline">
+              Logado como <span className="font-medium text-slate-800">{email || '...'}</span>
+            </span>
           </div>
-
-          <div className="mt-6 flex items-center gap-4 p-4 bg-brand-50 rounded-xl">
-            <div className="p-3 bg-brand-100 rounded-full">
-              <User className="w-6 h-6 text-brand-600" />
-            </div>
-            <div>
-              <p className="text-sm text-slate-500">Usuário autenticado</p>
-              <p className="text-base font-medium text-slate-800">{email || '...'}</p>
-            </div>
-          </div>
+          <button
+            onClick={handleLogout}
+            className="flex items-center gap-2 px-4 py-2 text-sm font-medium text-red-600 bg-white hover:bg-red-50 rounded-lg shadow-sm transition"
+          >
+            <LogOut className="w-4 h-4" />
+            Sair
+          </button>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div>
+          <h1 className="text-2xl font-semibold text-brand-700">Dashboard</h1>
+          <p className="text-slate-500 mt-1">Visão geral do PA System</p>
+        </div>
+
+        <div className="grid grid-cols-3 gap-4">
           {metricCards.map((card) => (
             <div
               key={card.label}
-              className="bg-white rounded-2xl shadow-lg p-6 flex items-center gap-4"
+              className="bg-white rounded-2xl shadow-lg p-3 sm:p-6 flex items-center gap-2 sm:gap-4 min-w-0"
             >
-              <div className={`p-3 rounded-full ${card.color}`}>
-                <card.icon className="w-6 h-6" />
+              <div className={`p-2 sm:p-3 rounded-full shrink-0 ${card.color}`}>
+                <card.icon className="w-5 h-5 sm:w-6 sm:h-6" />
               </div>
-              <div>
-                <p className="text-sm text-slate-500">{card.label}</p>
-                <p className="text-3xl font-semibold text-slate-800">
+              <div className="min-w-0">
+                <p className="text-xs sm:text-sm text-slate-500 leading-tight">{card.label}</p>
+                <p className="text-2xl sm:text-3xl font-semibold text-slate-800">
                   {loadingMetrics ? (
-                    <Loader2 className="w-6 h-6 animate-spin text-brand-500" />
+                    <Loader2 className="w-5 h-5 sm:w-6 sm:h-6 animate-spin text-brand-500" />
                   ) : (
                     card.value.toLocaleString('pt-BR')
                   )}
@@ -224,27 +312,78 @@ export default function Dashboard() {
                 <Loader2 className="w-6 h-6 animate-spin text-brand-500" />
               </div>
             ) : people.length > 0 ? (
-              <ul className="divide-y divide-slate-100">
-                {people.map((person) => (
-                  <li key={person.personId} className="py-3">
-                    <p className="font-medium text-slate-800">
-                      {person.name}
-                      {person.socialName && (
-                        <span className="text-sm font-normal text-slate-500 ml-2">
-                          ({person.socialName})
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                {people.map((person) => {
+                  const age = calculateAge(person.birthDate)
+                  const related = getRelatedPeople(person)
+                  const isGuardian = !!person.isParentOrGuardian
+                  return (
+                    <Link
+                      key={person.personId}
+                      to={`/person/${person.personId}`}
+                      className="block bg-slate-50 hover:bg-brand-50 rounded-xl p-4 border border-slate-100 transition"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="font-medium text-slate-800 truncate">
+                            {person.name || 'Sem nome'}
+                          </p>
+                          {person.socialName && (
+                            <p className="text-sm text-slate-500 truncate">
+                              {person.socialName}
+                            </p>
+                          )}
+                        </div>
+                        {age !== null && (
+                          <span className="text-sm text-slate-600 whitespace-nowrap">
+                            {age} anos
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="mt-3 flex flex-wrap gap-2">
+                        {person.diagnosedSince !== null && (
+                          <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium bg-brand-100 text-brand-700">
+                            Autista
+                          </span>
+                        )}
+                        <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium bg-orange-100 text-orange-700">
+                          {isGuardian ? 'Responsável' : 'Dependente'}
                         </span>
+                      </div>
+
+                      {related.length > 0 && (
+                        <div className="mt-4 pt-3 border-t border-slate-200">
+                          <p className="text-xs font-medium text-slate-500 mb-2">
+                            {isGuardian ? 'Dependentes' : 'Responsável'}
+                          </p>
+                          <ul className="space-y-2">
+                            {related.map(({ relationshipType, otherPerson }, index) => {
+                              const otherAge = calculateAge(otherPerson.birthDate)
+                              return (
+                                <li
+                                  key={`${otherPerson.personId}-${index}`}
+                                  className="text-sm text-slate-700"
+                                >
+                                  <span className="font-medium">
+                                    {otherPerson.name || 'Sem nome'}
+                                  </span>
+                                  {otherAge !== null && (
+                                    <span className="text-slate-500 ml-1">({otherAge} anos)</span>
+                                  )}
+                                  {!isGuardian && relationshipType && (
+                                    <span className="text-slate-400 ml-1">— {relationshipType}</span>
+                                  )}
+                                </li>
+                              )
+                            })}
+                          </ul>
+                        </div>
                       )}
-                    </p>
-                    <div className="text-sm text-slate-500 flex flex-wrap gap-x-4 gap-y-1 mt-1">
-                      {person.email && <span>{person.email}</span>}
-                      {person.phoneNumber && <span>{person.phoneNumber}</span>}
-                      {person.diagnosedSince && (
-                        <span>Diagnóstico: {person.diagnosedSince}</span>
-                      )}
-                    </div>
-                  </li>
-                ))}
-              </ul>
+                    </Link>
+                  )
+                })}
+              </div>
             ) : search.trim() ? (
               <p className="text-center text-slate-500 py-8">
                 Nenhuma pessoa encontrada com esse nome.

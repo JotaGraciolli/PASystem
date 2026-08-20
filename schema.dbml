@@ -1,0 +1,200 @@
+// PA System schema (generated from TABLES_SCHEMA.sql) for dbdiagram.io
+
+Table Cycles {
+  CycleId uuid [pk, default: `gen_random_uuid()`]
+  createdAt timestamptz [not null, default: `now()`]
+  description text
+  isActive boolean
+}
+
+Table Schools {
+  schoolid uuid [pk, default: `gen_random_uuid()`]
+  createdAt timestamptz [not null, default: `now()`]
+  updatetAt timestamptz [default: `now()`]
+  active boolean [default: true]
+  schoolName text
+  schoolType text
+  hasAEESpace text
+  acronym text
+}
+
+Table People {
+  personId uuid [pk, default: `gen_random_uuid()`]
+  createdAt timestamptz [not null, default: `now()`]
+  updatedAt timestamptz [default: `now()`]
+  active boolean [default: true]
+  name text
+  socialName text
+  gender text
+  pronoums text
+  preferredVowel varchar
+  phoneNumber text
+  email text
+  workTitle text
+  maritalStatus text
+  isIndependent boolean
+  isParentOrGuardian boolean
+  foodSelectivity text
+  concedesImageRights boolean
+  diagnosedSince smallint
+  cpf text [unique]
+  authUserId uuid [unique]
+  guardianId uuid
+  isWorking boolean
+  birthDate date
+}
+
+Table Home {
+  homeId uuid [pk, default: `gen_random_uuid()`]
+  country text
+  region text
+  state text
+  city text
+  neighbourhood text
+  streetName text
+  number text
+  complement text
+  zipCode text
+  cycleId uuid
+  personId uuid
+  peopleLiving int
+  autisticPeopleLiving int
+}
+
+Table RelationshipTypes {
+  relationshipTypeId uuid [pk, default: `gen_random_uuid()`]
+  description text [not null]
+}
+
+Table FamilyRelationships {
+  familyRelationshipId uuid [pk, default: `gen_random_uuid()`]
+  personid1 uuid
+  personId2 uuid
+  relationshipTypeId uuid
+}
+
+Table EducationDetails {
+  EducationId uuid [pk, default: `gen_random_uuid()`]
+  cycleId uuid
+  schoolId uuid
+  educationYear text
+  usesSchoolBus text
+  hasMonitorCitationOnCIDReport text
+  hasMonitorAtSchoolClassHelpingTheTeatcher text
+  relationshipWithTeacherOrMonitorEvaluation smallint
+  relationshipBetweenFamilyAndSchoolEvaluation smallint
+  IntegrationAtSchoolEvaluation smallint
+  sugestion text
+  personId uuid
+  schoolDegree text
+  schoolPeriod text
+}
+
+Table SocialAssistance {
+  socialAssistanceId uuid [pk, default: `gen_random_uuid()`]
+  personId uuid
+  cycleId uuid
+  hasCIPTEA text
+  hasFreePass text
+  hasSpecialParkingId text
+  usesDipers text
+  familySpecialNeeds text
+  TEAAsMainCID text
+  hasCadUni text
+  hasBPCLOAS text
+  hasTEAReport text
+  medicationTaken text
+}
+
+Table SocialAssistanceDetails {
+  socialAssistanceDetailId uuid [pk, default: `gen_random_uuid()`]
+  socialAssistanceId uuid [not null]
+  description text
+}
+
+Table MedicationsTaken {
+  medicationTakenId uuid [pk, default: `gen_random_uuid()`]
+  socialAssistanceId uuid [not null]
+  name text
+  dosage text
+  timesADay smallint
+  activeIngredient text
+  takenFreeAtPublicHealthcareUnit boolean
+}
+
+Table HealthDetails {
+  healthDetailId uuid [pk, default: `gen_random_uuid()`]
+  personId uuid [not null]
+  cycleId uuid
+  healthcareUsedMethod text
+  foodAllergies text
+  medicationAllergies text
+  congenitalDiseases text
+  additionalInformations text
+}
+
+Table CIDs {
+  CIDId uuid [pk, default: `gen_random_uuid()`]
+  healthDetailId uuid [not null]
+  description text
+  report text
+  reportDate date
+}
+
+Table OptIn {
+  optInId uuid [pk, default: `gen_random_uuid()`]
+  cycleId uuid [not null]
+  personId uuid
+  IWantToBeInWhatsAppGroup boolean
+  IWantToReceiveEventsCommunication boolean
+  truthOath boolean
+}
+
+Table FetchLogs {
+  id bigint [pk]
+  createdAt timestamptz [not null, default: `now()`]
+  method text
+  url text
+  dataObject text
+  returnCode text
+}
+
+Table Files {
+  fileId uuid [pk, default: `gen_random_uuid()`]
+  createdAt timestamptz [not null, default: `now()`]
+  personId uuid
+  description text
+  publicUrl text
+  field text
+  fileName text
+}
+
+Table healthProfessionalNeeds {
+  healthProfessionalNeedid uuid [pk, default: `gen_random_uuid()`]
+  createdAt timestamptz [not null, default: `now()`]
+  updatedAt timestamptz
+  HealthDetailsId uuid
+  professionalSpeciality text
+  situation text
+}
+
+Ref: EducationDetails.cycleId > Cycles.CycleId
+Ref: EducationDetails.schoolId > Schools.schoolid
+Ref: EducationDetails.personId > People.personId
+Ref: People.guardianId > People.personId
+Ref: Home.cycleId > Cycles.CycleId
+Ref: Home.personId > People.personId
+Ref: FamilyRelationships.personid1 > People.personId
+Ref: FamilyRelationships.personId2 > People.personId
+Ref: FamilyRelationships.relationshipTypeId > RelationshipTypes.relationshipTypeId
+Ref: SocialAssistance.personId > People.personId
+Ref: SocialAssistance.cycleId > Cycles.CycleId
+Ref: SocialAssistanceDetails.socialAssistanceId > SocialAssistance.socialAssistanceId
+Ref: MedicationsTaken.socialAssistanceId > SocialAssistance.socialAssistanceId
+Ref: HealthDetails.personId > People.personId
+Ref: HealthDetails.cycleId > Cycles.CycleId
+Ref: CIDs.healthDetailId > HealthDetails.healthDetailId
+Ref: OptIn.cycleId > Cycles.CycleId
+Ref: OptIn.personId > People.personId
+Ref: Files.personId > People.personId
+Ref: healthProfessionalNeeds.HealthDetailsId > HealthDetails.healthDetailId
